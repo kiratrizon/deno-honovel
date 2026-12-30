@@ -21,6 +21,11 @@ if (Deno.env.get("FLY_MACHINE_ID")) {
   Deno.env.set("DENO_DEPLOYMENT_ID", Deno.env.get("FLY_MACHINE_ID") || "");
 }
 
+// detect if it is render
+if (Deno.env.get("RENDER") == "true") {
+  Deno.env.set("APP_URL", Deno.env.get("RENDER_EXTERNAL_URL") || "");
+}
+
 Object.defineProperty(globalThis, "globalFn", {
   value: function (key: string, value: (args: any[]) => void) {
     if (typeof key !== "string") {
@@ -29,7 +34,14 @@ Object.defineProperty(globalThis, "globalFn", {
     if (typeof value !== "function") {
       throw new Error("Value must be a function");
     }
-    (globalThis as any)[key] = value;
+    if (key in globalThis) {
+      throw new Error(`Global function "${key}" already exists`);
+    }
+    Object.defineProperty(globalThis, key, {
+      value,
+      writable: false,
+      configurable: false,
+    });
   },
   writable: false,
   configurable: false,
@@ -212,10 +224,7 @@ globalFn("publicPath", function (concatenation = "") {
   const dir = path.join("public", concatenation);
   return basePath(dir);
 });
-globalFn("storagePath", function (concatenation = "") {
-  const dir = path.join("storage", concatenation);
-  return basePath(dir);
-});
+
 globalFn("resourcePath", function (concatenation = "") {
   const dir = path.join("resources", concatenation);
   return basePath(dir);

@@ -1,9 +1,10 @@
 import Honovel from "Honovel";
+import { dbCloser } from "Database";
 
 const app = Honovel.app;
 
 // @ts-ignore //
-const HOSTNAME = String(env("HOSTNAME", ""));
+const HOSTNAME = String(env("APP_HOST", env("HOSTNAME", "")));
 
 let serveObj:
   (Deno.ServeTcpOptions & Deno.TlsCertifiedKeyPem) | Deno.ServeTcpOptions = {};
@@ -12,8 +13,15 @@ if (!empty(HOSTNAME)) {
   serveObj.hostname = HOSTNAME;
 }
 
-const key = getFileContents(storagePath("ssl/key.pem"));
-const cert = getFileContents(storagePath("ssl/cert.pem"));
+const isHostedPlatform =
+  Deno.env.get("RENDER") === "true" ||
+  Boolean(Deno.env.get("FLY_MACHINE_ID"));
+const key = isHostedPlatform
+  ? ""
+  : getFileContents(storagePath("ssl/key.pem"));
+const cert = isHostedPlatform
+  ? ""
+  : getFileContents(storagePath("ssl/cert.pem"));
 
 if (!empty(key) && !empty(cert)) {
   serveObj = {
@@ -127,6 +135,19 @@ try {
   handleStartupFailure(error);
 }
 
-// import { dbCloser } from "Database";
-
-// Deno.addSignalListener("SIGINT", dbCloser);
+// Close pools on the way out instead of letting the process drop sockets the
+// server then has to time out. SIGTERM is what Fly sends on deploy and scale
+// down; SIGINT is Ctrl-C in development.
+//
+// Registered per signal rather than in one loop because Deno only supports a
+// subset per platform - SIGTERM in particular throws on Windows - and losing
+// one listener should not cost the others.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  try {
+    Deno.addSignalListener(signal, dbCloser);
+  } catch (error) {
+    if (config("app").debug) {
+      console.warn(`Could not listen for ${signal} on this platform:`, error);
+    }
+  }
+}
